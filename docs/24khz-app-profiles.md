@@ -43,7 +43,7 @@ output clocks, horizontal totals and visible windows as the 480p modes.
 | Source | Measured vertical counter | H pulse / line | Evidence |
 |---|---|---|---|
 | wide768 | 794–798 | 6–9% | 1280×768 OutRun produced 797 and ~7.7%. Full letterbox confirmed on Toei. 1360×768 is a timing candidate. |
-| standard768 | 805–806 | 9–11% | 1024×768 candidate, unverified on hardware |
+| standard768 | 805–806 | 8.9–11.7% | Lindbergh system monitor test at 805, ~10.1%, 59.818 Hz |
 
 The counters usually read one less than the modeline total. Candidate timings
 use the [Linux DRM DMT table](https://codebrowser.dev/linux/linux/drivers/gpu/drm/drm_edid.c.html#331).
@@ -52,7 +52,17 @@ refresh variants with the same totals and sync proportions.
 
 The input clock changes for 768 lines. MADPT optionally halves the source
 height before applying the fractional rate. Wide sources target 288 content
-lines on MS9 and 348 on Toei. Standard sources target 384 and 400 respectively.
+lines on MS9 and 348 on Toei. Standard 768-line sources target roughly 384 lines on both displays.
+The 4:3 monitor pattern needs a small fractional trim after halving (rate 26
+on MS9, 5 on Toei) and a 206-group capture. The rightmost border can be
+clipped to avoid a repeated strip. The Toei uses 390 visible output lines
+for XGA. It retains the original 400-line scaling for standard 480p.
+
+Wide 768-line signals with negative H and V sync use a capture origin 64
+samples earlier than positive sync. This was measured on high-resolution
+VT3 and OutRun. VT3 gameplay switched away from the 805-line system test
+timing to a 797-line widescreen timing. Sync polarity is a heuristic and
+does not uniquely determine the porch lengths.
 The 4:3 and 16:9 overrides affect output presentation while retaining the
 detected HD input sampling. Neither the widescreen CRT result nor general
 support for all 768-line timings has been established.
@@ -66,7 +76,7 @@ survive restarts.
 
 - GET `/profiles/24k` reports `selected` (preference), `applied` (geometry 0–3
   or −1), `active`, `pending`, `saved`, `mode`, `component`, `source`,
-  `inputVT`, `inputHT` and `pulse`. The sync counters are not active pixel dimensions.
+  `inputVT`, `inputHT` `pulse` and `negativeHV`. The sync counters are not active pixel dimensions.
 - POST `/profiles/24k` with form field `profile` selects 4 for automatic MS9,
   5 for automatic Toei, or 0–3 for fixed geometry. HTTP 202 means queued.
   Poll GET for completion. Invalid selections return 400 and a busy queue returns 409.

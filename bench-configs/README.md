@@ -11,6 +11,10 @@ normal and diagnostic builds are reproducible. See
 
 The owner tested the 4:3 profile successfully with several NAOMI games on an MS9-29. The OutRun 16:9 profile still needs CRT testing.
 
+For 768-line sources the firmware applies additional capture, stride,
+scaling and blanking adjustments in `process24kProfile()` using
+`auto_24khz.h`. Replaying a base JSON alone replaces those adjustments.
+
 Use `python3 tools/generate_24khz_profiles.py` after changing these files.
 `tools/gbs_config.py --apply FILE --output RECEIPT` can replay one on an
 already-running compatible bench build. It saves a before snapshot and undo

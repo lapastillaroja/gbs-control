@@ -5945,6 +5945,14 @@ void fastSogAdjust()
     }
 }
 
+// Read polarity and counters together so they describe the same signal.
+void read24kTiming(Auto24k::Timing &t)
+{
+    GBS::Tie<GBS::STATUS_16, GBS::STATUS_SYNC_PROC_HTOTAL, GBS::STATUS_SYNC_PROC_HLOW_LEN,
+             GBS::STATUS_SYNC_PROC_VTOTAL>::read(t.sync, t.horizontal, t.pulse, t.total);
+    if (rto->syncTypeCsync) t.sync |= 0x08; // no external VS expected on composite sync
+}
+
 void runSyncWatcher()
 {
     if (!rto->boardHasPower) {
@@ -6551,8 +6559,8 @@ void runSyncWatcher()
             bool scale768 = false;
             if (uopt->presetPreference == Output384P && !uopt->wantOutputComponent &&
                 !rto->syncTypeCsync && sourceLines >= 794 && sourceLines <= 806) {
-                Auto24k::Timing t = {sourceLines, GBS::STATUS_SYNC_PROC_HTOTAL::read(),
-                                     GBS::STATUS_SYNC_PROC_HLOW_LEN::read()};
+                Auto24k::Timing t = {};
+                read24kTiming(t);
                 scale768 = Auto24k::is768(t.classify());
             }
             if (((sourceLines <= 535 && sourceLines != 0) || scale768) && rto->videoStandardInput == 15) {
@@ -6822,6 +6830,14 @@ void runSyncWatcher()
                         break;
                     }
                     delay(10);
+                }
+                // A split counter read during PLL acquisition can make one
+                // pulse ratio look invalid. Recheck before dropping HD lock.
+                if (moveOn && uopt->presetPreference == Output384P && !uopt->wantOutputComponent &&
+                    !rto->syncTypeCsync) {
+                    Auto24k::Timing t = {};
+                    read24kTiming(t);
+                    if (Auto24k::is768(t.classify())) moveOn = 0;
                 }
                 if (moveOn) {
                     SerialM.println(F(" RGB/HV upscale mode disabled"));
@@ -7889,7 +7905,7 @@ void myLog(char const* type, char command) {
 void process24kProfile()
 {
     static uint32_t lastSample = 0;
-    static bool bootWindow = false;
+    static bool lastNegative = false;
     static Auto24k::Source lastSource = Auto24k::Waiting;
     if (uopt->presetPreference != Output384P || rto->presetID != 7 || rto->sourceDisconnected ||
         (rto->videoStandardInput != 3 && rto->videoStandardInput != 14)) {
@@ -7908,17 +7924,17 @@ void process24kProfile()
         if (uint32_t(now - lastSample) < 100) return;
         lastSample = now;
         Auto24k::Timing t = {};
-        GBS::Tie<GBS::STATUS_SYNC_PROC_HTOTAL, GBS::STATUS_SYNC_PROC_HLOW_LEN,
-                 GBS::STATUS_SYNC_PROC_VTOTAL>::read(t.horizontal, t.pulse, t.total);
+        read24kTiming(t);
         const bool stable = detector24k.observe(t);
-        if (!stable && (profile >= Auto24k::AutoMS9 || t.total > 535)) return;
+        if (!stable && (profile >= Auto24k::AutoMS9 || t.total > 535 || Auto24k::is768(lastSource))) return;
         const auto source = t.classify();
         if (Auto24k::is768(source) && rto->syncTypeCsync) return;
         profile = Auto24k::resolve(profile, source);
         if (profile == Auto24k::None) return;
         const bool boot = uopt->profile24k == Auto24k::AutoToei && source == Auto24k::Boot;
         const bool hd = Auto24k::is768(source);
-        if (!profile24kDirty && profile == applied24kProfile && boot == bootWindow && source == lastSource) return;
+        if (!profile24kDirty && profile == applied24kProfile && source == lastSource &&
+            (!hd || lastNegative == t.negativeHV())) return;
         // A change within RGBHV mode need not cause a new preset load.
         GBS::DAC_RGBS_PWDNZ::write(0);
         write24kGeometry(profile);
@@ -7935,17 +7951,29 @@ void process24kProfile()
             GBS::ADC_FLTR::write(2);
             GBS::MADPT_VSCALE_DEC_FACTOR::write(scale.halve);
             setVerticalDownscaleRate(scale.rate);
-            // Both HD rasters occupy about 76% of a line. The XGA back
-            // porch plus sync is about 3% longer than for 1280x768.
-            const bool xga = source == Auto24k::Standard768;
-            GBS::IF_HB_ST2::write(xga ? 40 : 8);
-            GBS::IF_HB_SP2::write(xga ? 232 : 200);
-            GBS::PB_FETCH_NUM::write(208);
-            GBS::PB_CAP_OFFSET::write(212);
+            const auto window = Auto24k::capture768(source, t.negativeHV());
+            GBS::IF_HB_ST2::write(window.start);
+            GBS::IF_HB_SP2::write(window.stop);
+            GBS::PB_FETCH_NUM::write(window.fetch);
+            GBS::PB_CAP_OFFSET::write(window.fetch + 4);
             if (profile == Auto24k::StandardMS9 || profile == Auto24k::StandardToei) {
+                // XGA monitor pattern. Trim playback before the stale right edge.
+                // Leave the original output clock, sync pulses and totals intact.
                 const bool lcd = profile == Auto24k::StandardToei;
-                GBS::VDS_HB_SP::write(lcd ? 170 : 100);
-                GBS::VDS_HSCALE::write(lcd ? 693 : 616);
+                GBS::IF_VB_ST::write(5);
+                GBS::IF_VB_SP::write(7);
+                GBS::VDS_HB_SP::write(lcd ? 208 : 130);
+                GBS::VDS_HSCALE::write(lcd ? 720 : 636);
+                GBS::VDS_DIS_HB_ST::write(lcd ? 1448 : 1540);
+                GBS::VDS_EXT_HB_ST::write(lcd ? 1448 : 1540);
+                GBS::VDS_VB_ST::write(lcd ? 54 : 15);
+                GBS::VDS_VB_SP::write(lcd ? 56 : 17);
+                if (lcd) {
+                    GBS::VDS_DIS_VB_ST::write(451);
+                    GBS::VDS_EXT_VB_ST::write(451);
+                    GBS::VDS_DIS_VB_SP::write(61);
+                    GBS::VDS_EXT_VB_SP::write(61);
+                }
             }
         } else if (Auto24k::is768(lastSource)) {
             GBS::PLLAD_KS::write(1);
@@ -7953,7 +7981,7 @@ void process24kProfile()
             GBS::ADC_FLTR::write(3);
         }
         lastSource = source;
-        bootWindow = boot;
+        lastNegative = t.negativeHV();
         GBS::MADPT_SEL_PHASE_INI::write(1);
         GBS::MADPT_SEL_PHASE_INI::write(0);
         latchPLLAD();
@@ -8374,7 +8402,7 @@ void loop()
                 float outputHz = vdsTiming ? getOutputFrameRate() : -1.0f;
                 char report[1280];
                 snprintf(report, sizeof(report),
-                    "BENCH U pref=%u preset=%u mode=%u sync=%u scaling=%u component=%u "
+                    "BENCH X pref=%u preset=%u mode=%u sync=%u scaling=%u component=%u "
                     "clock=0x%02x ht=%u vt=%u hs=%u/%u vs=%u/%u "
                     "hblank=%u/%u vblank=%u/%u hscale=%u vscale=%u vbypass=%u "
                     "dec=%u half=%u fetch=%u offset=%u inputVT=%u inHz=%.4f outHz=%.4f heap=%u route=%u outen=%u ifvs=%u/%u mad=%u/%u rate=%u timingflags=%u/%u/%u/%u pblank=%u/%u,%u/%u dram=%u ib=%u/%u,%u/%u,%u/%u dac=%u syncen=%u adc2dac=%u hdbypass=%u rgbhvflag=%u adcphase=%u spphase=%u adcfilter=%u pllmd=%u pllks=%u pllicp=%u pllfs=%u pllckos=%u osr=%u hpll=%u syncloop=%u ifhrst=%u ifline=%u/%u ifhbin=%u/%u ifdec=%u ifld=%u/%u/%u exthb=%u/%u frozen=%u\n",
@@ -9906,11 +9934,12 @@ void startWebserver()
                              t.classify() == Auto24k::Fallback ? "fallback" : "waiting";
         snprintf(json, sizeof(json),
             "{\"selected\":%u,\"active\":%s,\"pending\":%s,\"saved\":%s,\"mode\":%u,\"component\":%s,"
-            "\"applied\":%d,\"source\":\"%s\",\"inputVT\":%u,\"inputHT\":%u,\"pulse\":%u}",
+            "\"applied\":%d,\"source\":\"%s\",\"inputVT\":%u,\"inputHT\":%u,\"pulse\":%u,\"negativeHV\":%s}",
             uopt->profile24k, active ? "true" : "false",
             requested24kProfile != 255 ? "true" : "false", profile24kSaved ? "true" : "false",
             rto->videoStandardInput, uopt->wantOutputComponent ? "true" : "false",
-            active ? int(applied24kProfile) : -1, source, t.total, t.horizontal, t.pulse);
+            active ? int(applied24kProfile) : -1, source, t.total, t.horizontal, t.pulse,
+            t.negativeHV() ? "true" : "false");
         AsyncWebServerResponse *response = request->beginResponse(200, "application/json", json);
         response->addHeader("Cache-Control", "no-store");
         request->send(response);

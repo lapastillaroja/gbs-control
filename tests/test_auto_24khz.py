@@ -25,6 +25,9 @@ static_assert(Timing{499,2047,246}.classify() == Fallback);
 static_assert(Timing{797,1856,142}.classify() == Wide768);
 static_assert(Timing{797,2047,158}.classify() == Wide768);
 static_assert(Timing{794,1792,112}.classify() == Wide768);
+static_assert(Timing{805,1792,207}.classify() == Standard768);
+static_assert(Timing{805,2303,207}.classify() == Standard768);
+static_assert(Timing{805,2047,158}.classify() == Waiting);
 static_assert(Timing{805,1344,136}.classify() == Standard768);
 static_assert(Timing{797,2047,246}.classify() == Waiting);
 static_assert(Timing{749,1650,40}.classify() == Waiting);
@@ -33,8 +36,8 @@ static_assert(resolve(AutoMS9, Wide768) == WideMS9);
 static_assert(resolve(AutoToei, Wide768) == WideToei);
 static_assert(scale768(WideToei).halve && scale768(WideToei).rate == 424);
 static_assert(scale768(WideMS9).halve && scale768(WideMS9).rate == 1365);
-static_assert(scale768(StandardMS9).halve && scale768(StandardMS9).rate == 0);
-static_assert(!scale768(StandardToei).halve && scale768(StandardToei).rate == 3768);
+static_assert(scale768(StandardMS9).halve && scale768(StandardMS9).rate == 26);
+static_assert(scale768(StandardToei).halve && scale768(StandardToei).rate == 5);
 static_assert(Timing{524,0,0}.classify() == Waiting);
 static_assert(resolve(AutoToei, menu.classify()) == StandardToei);
 static_assert(resolve(AutoToei, Wide) == WideToei);
@@ -60,6 +63,24 @@ constexpr bool transitions() {
     return !d.observe(vt3) && !d.stable.total;
 }
 static_assert(transitions());
+static_assert(Timing{797,2047,157,0x02}.classify() == Waiting);
+static_assert(capture768(Wide768, false).start == 8 && capture768(Wide768, false).stop == 200);
+static_assert(capture768(Wide768, true).start == 968 && capture768(Wide768, true).stop == 136);
+constexpr auto xga = capture768(Standard768, false);
+static_assert(xga.start == 32 && xga.stop == 232 && xga.fetch == 206);
+static_assert(xga.start + 1024 - xga.stop == xga.fetch * 4);
+static_assert((1448-354)*720 <= xga.fetch * 4096);
+static_assert((1540-284)*636 <= xga.fetch * 4096);
+constexpr bool hdSwap() {
+    Detector d;
+    constexpr Timing positive{797,2047,158,0x0f}, negative{797,2047,157,0x0a};
+    for (int i=0; i<4; ++i) if (d.observe(positive) != (i==3)) return false;
+    if (d.observe(negative) || d.stable.negativeHV()) return false;
+    for (int i=0; i<4; ++i) if (d.observe(positive) != (i==3)) return false;
+    for (int i=0; i<4; ++i) if (d.observe(negative) != (i==3)) return false;
+    return d.stable.negativeHV();
+}
+static_assert(hdSwap());
 """
         with tempfile.TemporaryDirectory() as tmp:
             subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror",
