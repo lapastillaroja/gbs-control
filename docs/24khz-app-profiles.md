@@ -6,7 +6,7 @@ alone do not apply. These are manual profiles, not automatic source/display dete
 
 | ID | Profile | Output | Status |
 |---|---|---|---|
-|0|480p4:3 MS9 candidate|384 active lines, about59.69Hz|VT3 capture tested; MS9 unverified|
+|0|480p4:3 MS9 candidate|384 active lines, about59.69Hz|Owner confirmed successful gameplay with several NAOMI games on an MS9-29|
 |1|OutRun16:9 MS9 candidate|288 content lines, about59.54Hz|MS9 unverified|
 |2|OutRun16:9 Toei LCD|348 content lines, about57.59Hz|Lindbergh/Toei geometry tested|
 |3|480p4:3 Toei LCD|About400 scaled lines within408 visible lines, about52.20Hz|VT3 full picture and clean right edge confirmed on Toei|

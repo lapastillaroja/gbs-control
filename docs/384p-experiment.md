@@ -35,7 +35,7 @@ node tests/test_24khz_ui.js
 ```
 
 The geometry compile check requires a C++ compiler (`CXX` may select one).
-No MS9 hardware qualification is claimed. Nominal/internal frequency readbacks
+The owner reports successful 4:3 gameplay with several NAOMI games on an MS9-29. Nominal/internal frequency readbacks
 are not connector-level measurements. The Toei's short-raster repetition is
 unresolved at the standard near60Hz timing; its separate profile uses a lower
 refresh rate and deliberate cropping.

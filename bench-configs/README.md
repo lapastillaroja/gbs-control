@@ -9,7 +9,7 @@ normal and diagnostic builds are reproducible. See
 - `outrun-toei-426-candidate.json`:16:9 Toei, about57.59Hz.
 - `vt3-toei-52hz-candidate.json`:4:3 Toei, about52.20Hz, full-picture scaling with proportional width reduction.
 
-MS9 profiles remain unqualified on actual CRT hardware.
+The owner tested the 4:3 profile successfully with several NAOMI games on an MS9-29. The OutRun 16:9 profile still needs CRT testing.
 
 Use `python3 tools/generate_24khz_profiles.py` after changing these files.
 `tools/gbs_config.py --apply FILE --output RECEIPT` can replay one on an
