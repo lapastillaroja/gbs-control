@@ -815,7 +815,7 @@ section[name="alert"] {
               <li>Use the "Matched Presets" option to switch between the two automatically (Preferences tab)
               </li>
               <li>Selecting a resolution also makes it the new startup preset and enables scaling for supported VGA inputs.</li>
-              <li>24 kHz automatically fits supported 480p VGA signals to a 4:3 screen. Display and source overrides are in Developer Mode.</li>
+              <li>24 kHz automatically fits supported 480p and 768-line VGA signals to a 4:3 screen. Display and source overrides are in Developer Mode.</li>
             </ul>
             <div class="gbs-resolution">
               <button
@@ -872,9 +872,9 @@ section[name="alert"] {
                 <button class="gbs-button gbs-button__resolution gbs-button__resolution--center gbs-button__secondary"
                   gbs-message="J" gbs-message-type="user" gbs-click="normal"
                   gbs-element-ref="button24kHzScaleDown" gbs-role="preset"
-                  title="Scale supported 480p input to 24 kHz">
+                  title="Scale supported VGA input to 24 kHz">
                   <div>24 kHz</div>
-                  <div class="gbs-resolution__experimental">480p input</div>
+                  <div class="gbs-resolution__experimental">Auto fit</div>
                 </button>
                 <button
                   gbs-message="L"

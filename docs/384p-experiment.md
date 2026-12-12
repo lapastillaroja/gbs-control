@@ -1,14 +1,13 @@
-# Experimental24kHz output for regular GBS-Control
+# Experimental 24 kHz output for regular GBS-Control
 
-This branch targets the regular GBS8200/8220 with an ESP8266 controller, not
-GBSC Pro. Firmware support includes a24kHz UI selection, fractional vertical
-downscaling, explicit RGBHV scaling selection, and persistent source/display
-profiles. See [profiles and qualification](24khz-app-profiles.md).
+This branch targets the regular GBS8200/8220 with an ESP8266 controller.
+Select **24 kHz** for automatic fitting of supported VGA inputs. The display
+and manual overrides are in Developer Mode. See [input timings and validation](24khz-app-profiles.md).
 
-The384-line path uses fractional480→384 conversion rather than first discarding
-every other source line. Fractional rate1024, decimation0, Y/UV scaling enabled
-and VDS vertical interpolation bypassed implement the candidate conversion.
-Source capture width, memory stride and output geometry are profile-specific.
+The standard 480→384 path uses fractional rate 1024, decimation 0, Y/UV
+scaling enabled and VDS vertical interpolation bypassed. The input detector
+selects the capture window, memory stride and vertical reduction for the
+source. The display sets output timing.
 
 ## Build
 

@@ -16,8 +16,7 @@ Manual 4:3 and 16:9 capture overrides are available in the same panel.
 
 Toei compensation is display-specific. It must not be used as evidence of MS9
 geometry or signal compatibility. Full-screen4:3 Toei geometry at59.xxHz has
-not been demonstrated without substantial cropping or repetition. High-resolution
-RGBHV input is outside the tested480-line scaling path.
+not been demonstrated without substantial cropping or repetition. The 1280×768 test used the same widescreen display windows as 800×480.
 
 ## Source detection
 
@@ -33,6 +32,30 @@ The lookup uses the ratio of horizontal sync width to line length because PLL
 sampling changes during lock. Source changes never write flash. Each geometry
 explicitly restores its capture window and memory stride, including transitions
 within RGBHV mode. The 24 kHz bypass guard remains enabled.
+
+## 768-line RGBHV inputs
+
+Only the 24 kHz RGBHV path extends beyond the original 535-line limit.
+It requires separate H/V sync and RGB output. Unknown high-resolution signals
+remain subject to the 24 kHz bypass mute. The 768-line modes reuse the same
+output clocks, horizontal totals and visible windows as the 480p modes.
+
+| Source | Measured vertical counter | H pulse / line | Evidence |
+|---|---|---|---|
+| wide768 | 794–798 | 6–9% | 1280×768 OutRun produced 797 and ~7.7%. Full letterbox confirmed on Toei. 1360×768 is a timing candidate. |
+| standard768 | 805–806 | 9–11% | 1024×768 candidate, unverified on hardware |
+
+The counters usually read one less than the modeline total. Candidate timings
+use the [Linux DRM DMT table](https://codebrowser.dev/linux/linux/drivers/gpu/drm/drm_edid.c.html#331).
+These ranges are heuristics. In particular, the counters cannot distinguish
+refresh variants with the same totals and sync proportions.
+
+The input clock changes for 768 lines. MADPT optionally halves the source
+height before applying the fractional rate. Wide sources target 288 content
+lines on MS9 and 348 on Toei. Standard sources target 384 and 400 respectively.
+The 4:3 and 16:9 overrides affect output presentation while retaining the
+detected HD input sampling. Neither the widescreen CRT result nor general
+support for all 768-line timings has been established.
 
 ## Settings and API
 

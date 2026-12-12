@@ -4152,7 +4152,7 @@ void applyPresets(uint8_t result)
         GBS::PAD_SYNC_OUT_ENZ::write(1);
         rto->applyPresetDoneStage = 0;
         rto->autoBestHtotalEnabled = false;
-        SerialM.println(F("384p experiment requires 480p input"));
+        SerialM.println(F("24 kHz requires supported progressive input"));
         return;
     }
     boolean waitExtra = 0;
@@ -6546,7 +6546,16 @@ void runSyncWatcher()
             static uint16_t activePresetLineCount = 0;
             // is the source in range for scaling RGBHV and is it currently in mode 15?
             uint16 sourceLines = GBS::STATUS_SYNC_PROC_VTOTAL::read(); // if sourceLines = 0, might be in some reset state
-            if ((sourceLines <= 535 && sourceLines != 0) && rto->videoStandardInput == 15) {
+            // Extend only the 24 kHz RGBHV path. Other presets retain
+            // the original 535-line limit and their own bypass behavior.
+            bool scale768 = false;
+            if (uopt->presetPreference == Output384P && !uopt->wantOutputComponent &&
+                !rto->syncTypeCsync && sourceLines >= 794 && sourceLines <= 806) {
+                Auto24k::Timing t = {sourceLines, GBS::STATUS_SYNC_PROC_HTOTAL::read(),
+                                     GBS::STATUS_SYNC_PROC_HLOW_LEN::read()};
+                scale768 = Auto24k::is768(t.classify());
+            }
+            if (((sourceLines <= 535 && sourceLines != 0) || scale768) && rto->videoStandardInput == 15) {
                 uint16_t firstDetectedSourceLines = sourceLines;
                 boolean moveOn = 1;
                 for (int i = 0; i < 30; i++) { // not the best check, but we don't want to try if this is not stable (usually is though)
@@ -6802,7 +6811,7 @@ void runSyncWatcher()
                 }
             }
             // check whether to revert back to full bypass
-            else if ((sourceLines > 535) && rto->videoStandardInput == 14) {
+            else if (sourceLines > 535 && !scale768 && rto->videoStandardInput == 14) {
                 uint16_t firstDetectedSourceLines = sourceLines;
                 boolean moveOn = 1;
                 for (int i = 0; i < 30; i++) {
@@ -7881,6 +7890,7 @@ void process24kProfile()
 {
     static uint32_t lastSample = 0;
     static bool bootWindow = false;
+    static Auto24k::Source lastSource = Auto24k::Waiting;
     if (uopt->presetPreference != Output384P || rto->presetID != 7 || rto->sourceDisconnected ||
         (rto->videoStandardInput != 3 && rto->videoStandardInput != 14)) {
         if (applied24kProfile != Auto24k::None) profile24kDirty = true;
@@ -7901,11 +7911,14 @@ void process24kProfile()
         GBS::Tie<GBS::STATUS_SYNC_PROC_HTOTAL, GBS::STATUS_SYNC_PROC_HLOW_LEN,
                  GBS::STATUS_SYNC_PROC_VTOTAL>::read(t.horizontal, t.pulse, t.total);
         const bool stable = detector24k.observe(t);
-        if (profile >= Auto24k::AutoMS9 && !stable) return;
-        profile = Auto24k::resolve(profile, t.classify());
+        if (!stable && (profile >= Auto24k::AutoMS9 || t.total > 535)) return;
+        const auto source = t.classify();
+        if (Auto24k::is768(source) && rto->syncTypeCsync) return;
+        profile = Auto24k::resolve(profile, source);
         if (profile == Auto24k::None) return;
-        const bool boot = uopt->profile24k == Auto24k::AutoToei && t.classify() == Auto24k::Boot;
-        if (!profile24kDirty && profile == applied24kProfile && boot == bootWindow) return;
+        const bool boot = uopt->profile24k == Auto24k::AutoToei && source == Auto24k::Boot;
+        const bool hd = Auto24k::is768(source);
+        if (!profile24kDirty && profile == applied24kProfile && boot == bootWindow && source == lastSource) return;
         // A change within RGBHV mode need not cause a new preset load.
         GBS::DAC_RGBS_PWDNZ::write(0);
         write24kGeometry(profile);
@@ -7915,6 +7928,31 @@ void process24kProfile()
             GBS::VDS_DIS_VB_ST::write(396);
             GBS::VDS_EXT_VB_ST::write(396);
         }
+        if (hd) {
+            const auto scale = Auto24k::scale768(profile);
+            GBS::PLLAD_KS::write(0);
+            GBS::PLLAD_CKOS::write(0);
+            GBS::ADC_FLTR::write(2);
+            GBS::MADPT_VSCALE_DEC_FACTOR::write(scale.halve);
+            setVerticalDownscaleRate(scale.rate);
+            // Both HD rasters occupy about 76% of a line. The XGA back
+            // porch plus sync is about 3% longer than for 1280x768.
+            const bool xga = source == Auto24k::Standard768;
+            GBS::IF_HB_ST2::write(xga ? 40 : 8);
+            GBS::IF_HB_SP2::write(xga ? 232 : 200);
+            GBS::PB_FETCH_NUM::write(208);
+            GBS::PB_CAP_OFFSET::write(212);
+            if (profile == Auto24k::StandardMS9 || profile == Auto24k::StandardToei) {
+                const bool lcd = profile == Auto24k::StandardToei;
+                GBS::VDS_HB_SP::write(lcd ? 170 : 100);
+                GBS::VDS_HSCALE::write(lcd ? 693 : 616);
+            }
+        } else if (Auto24k::is768(lastSource)) {
+            GBS::PLLAD_KS::write(1);
+            GBS::PLLAD_CKOS::write(1);
+            GBS::ADC_FLTR::write(3);
+        }
+        lastSource = source;
         bootWindow = boot;
         GBS::MADPT_SEL_PHASE_INI::write(1);
         GBS::MADPT_SEL_PHASE_INI::write(0);
@@ -8336,7 +8374,7 @@ void loop()
                 float outputHz = vdsTiming ? getOutputFrameRate() : -1.0f;
                 char report[1280];
                 snprintf(report, sizeof(report),
-                    "BENCH S pref=%u preset=%u mode=%u sync=%u scaling=%u component=%u "
+                    "BENCH U pref=%u preset=%u mode=%u sync=%u scaling=%u component=%u "
                     "clock=0x%02x ht=%u vt=%u hs=%u/%u vs=%u/%u "
                     "hblank=%u/%u vblank=%u/%u hscale=%u vscale=%u vbypass=%u "
                     "dec=%u half=%u fetch=%u offset=%u inputVT=%u inHz=%.4f outHz=%.4f heap=%u route=%u outen=%u ifvs=%u/%u mad=%u/%u rate=%u timingflags=%u/%u/%u/%u pblank=%u/%u,%u/%u dram=%u ib=%u/%u,%u/%u,%u/%u dac=%u syncen=%u adc2dac=%u hdbypass=%u rgbhvflag=%u adcphase=%u spphase=%u adcfilter=%u pllmd=%u pllks=%u pllicp=%u pllfs=%u pllckos=%u osr=%u hpll=%u syncloop=%u ifhrst=%u ifline=%u/%u ifhbin=%u/%u ifdec=%u ifld=%u/%u/%u exthb=%u/%u frozen=%u\n",
@@ -9862,6 +9900,8 @@ void startWebserver()
         const auto t = detector24k.stable;
         const char *source = t.classify() == Auto24k::Wide ? "wide" :
                              t.classify() == Auto24k::Standard ? "standard" :
+                             t.classify() == Auto24k::Wide768 ? "wide768" :
+                             t.classify() == Auto24k::Standard768 ? "standard768" :
                              t.classify() == Auto24k::Boot ? "boot" :
                              t.classify() == Auto24k::Fallback ? "fallback" : "waiting";
         snprintf(json, sizeof(json),
