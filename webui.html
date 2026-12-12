@@ -815,7 +815,7 @@ section[name="alert"] {
               <li>Use the "Matched Presets" option to switch between the two automatically (Preferences tab)
               </li>
               <li>Selecting a resolution also makes it the new startup preset and enables scaling for supported VGA inputs.</li>
-              <li>24 kHz / 384p is experimental and accepts 480p input. Display compatibility is still being tested; it is not yet MS9-ready.</li>
+              <li>24 kHz automatically fits supported 480p VGA signals to a 4:3 screen. Display and source overrides are in Developer Mode.</li>
             </ul>
             <div class="gbs-resolution">
               <button
@@ -872,9 +872,9 @@ section[name="alert"] {
                 <button class="gbs-button gbs-button__resolution gbs-button__resolution--center gbs-button__secondary"
                   gbs-message="J" gbs-message-type="user" gbs-click="normal"
                   gbs-element-ref="button24kHzScaleDown" gbs-role="preset"
-                  title="Experimental 384p; display compatibility still under test. Not MS9-ready.">
+                  title="Scale supported 480p input to 24 kHz">
                   <div>24 kHz</div>
-                  <div class="gbs-resolution__experimental">384p · experimental</div>
+                  <div class="gbs-resolution__experimental">480p input</div>
                 </button>
                 <button
                   gbs-message="L"
@@ -902,19 +902,6 @@ section[name="alert"] {
                 </button>
               </div>
             </div>
-          </fieldset>
-          <fieldset class="gbs-fieldset">
-            <legend class="gbs-fieldset__legend">24 kHz profile</legend>
-            <label for="profile24k">Source and display</label>
-            <select id="profile24k" style="width:100%;padding:12px;margin:8px 0;color:inherit;background:#222">
-              <option value="0">480p · 4:3 · MS9 candidate (~59.69 Hz)</option>
-              <option value="1">OutRun 2 · 16:9 · MS9 candidate (~59.54 Hz)</option>
-              <option value="2">OutRun 2 · 16:9 · Toei LCD (~57.59 Hz)</option>
-              <option value="3">480p · 4:3 · Toei LCD (~52.20 Hz, cropped)</option>
-            </select>
-            <button id="apply24kProfile" class="gbs-button" type="button">Apply profile and select 24 kHz</button>
-            <p id="profile24kStatus" role="status" aria-live="polite">Loading saved profile…</p>
-            <p style="font-size:0.85em">Selection is remembered. Toei 4:3 uses ~52.20 Hz with about 9% total top/bottom cropping to preserve proportions. MS9 4:3 keeps ~59.69 Hz and needs CRT testing. Display-specific profiles use VGA input; OutRun profiles add letterboxing.</p>
           </fieldset>
           <fieldset class="gbs-fieldset presets">
             <legend class="gbs-fieldset__legend gbs-fieldset__legend--help">
@@ -1792,6 +1779,23 @@ section[name="alert"] {
         </section>
 
         <section name="developer" hidden>
+          <fieldset class="gbs-fieldset">
+            <legend class="gbs-fieldset__legend">24 kHz settings</legend>
+            <label for="display24k">Display</label>
+            <select id="display24k" style="width:100%;padding:12px;margin:8px 0;color:inherit;background:#222">
+              <option value="0">MS9 CRT</option>
+              <option value="1">Toei LCD</option>
+            </select>
+            <label for="aspect24k">Source geometry</label>
+            <select id="aspect24k" style="width:100%;padding:12px;margin:8px 0;color:inherit;background:#222">
+              <option value="0">Automatic</option>
+              <option value="1">Force 4:3</option>
+              <option value="2">Force 16:9 letterbox</option>
+            </select>
+            <button id="apply24kProfile" class="gbs-button" type="button">Save and apply 24 kHz</button>
+            <p id="profile24kStatus" role="status" aria-live="polite">Reading settings…</p>
+            <p style="font-size:0.85em">Automatic uses the VGA signal timing. Unrecognized 480-line timings default to 4:3. Use an override if the picture looks stretched.</p>
+          </fieldset>
           <fieldset class="gbs-fieldset">
             <legend class="gbs-fieldset__legend">
               <div class="gbs-icon">input</div>
@@ -2694,7 +2698,7 @@ const getSlotPresetName = (presetID) => {
         case 0x015:
             return "1920x1080";
         case 0x07:
-            return "384p (24 kHz experimental)";
+            return "24 kHz";
         case 0x06:
         case 0x016:
             return "DOWNSCALE";
@@ -3316,27 +3320,46 @@ const gbsPrompt = (text, defaultValue = "") => {
     });
 };
 const init24kProfiles = () => {
-    const select = document.getElementById("profile24k");
+    const display = document.getElementById("display24k");
+    const aspect = document.getElementById("aspect24k");
     const button = document.getElementById("apply24kProfile");
     const status = document.getElementById("profile24kStatus");
+    const profiles = [[4, 0, 1], [5, 3, 2]]; // auto, standard, wide
     let editing = false, applying = false;
-    select.addEventListener("change", () => { editing = true; status.textContent = "Not applied yet."; });
+    const enable = value => { button.disabled = display.disabled = aspect.disabled = !value; };
+    enable(false);
+    for (const control of [display, aspect]) control.addEventListener("change", () => {
+        editing = true;
+        status.textContent = "Not applied yet.";
+    });
+    const describe = state => {
+        if (!state.saved) return "Could not save settings. Retry Apply.";
+        if (state.pending) return "Applying…";
+        if (!state.active) return "Saved. Waiting for 24 kHz and a supported input.";
+        const frame = [1, 2].includes(state.applied) ? "16:9 letterbox" : "4:3";
+        const input = state.inputVT ? " · " + state.inputVT + " total lines" : "";
+        const fallback = state.source === "fallback" && state.selected >= 4 ? " · fallback" : "";
+        return "24 kHz active · " + frame + input + fallback;
+    };
     const refresh = async () => {
         try {
             const response = await fetch("/profiles/24k", {cache: "no-store"});
             if (!response.ok) throw new Error("Profile status unavailable");
             const state = await response.json();
-            if (!editing) select.value = String(state.selected);
-            if (!editing && !applying) status.textContent = !state.saved ? "Could not save selection; retry Apply." :
-                state.pending ? "Applying…" : state.active ? "Saved profile active · 24 kHz" :
-                state.component && state.selected !== 0 ? "This profile requires RGB output." :
-                "Saved profile: " + select.options[state.selected].text + ". Select 24 kHz with a supported source to activate.";
+            if (!editing && !applying) {
+                const target = profiles.findIndex(row => row.includes(state.selected));
+                if (target < 0) throw new Error("Unknown display setting");
+                display.value = String(target);
+                aspect.value = String(profiles[target].indexOf(state.selected));
+                status.textContent = describe(state);
+                enable(true);
+            }
             return state;
         } catch (error) { if (!editing && !applying) status.textContent = error.message + ". Retrying…"; }
     };
     button.addEventListener("click", async () => {
-        const wanted = Number(select.value);
-        button.disabled = true; select.disabled = true; applying = true;
+        const wanted = profiles[display.value][aspect.value];
+        enable(false); applying = true;
         status.textContent = "Applying and saving…";
         try {
             const response = await fetch("/profiles/24k", {method: "POST", body: new URLSearchParams({profile: String(wanted)})});
@@ -3350,9 +3373,9 @@ const init24kProfiles = () => {
             }
             if (!state || state.selected !== wanted || state.pending) throw new Error("Could not confirm selection; check connection and retry.");
             if (!state.saved) throw new Error("Profile selected, but saving failed. Retry Apply.");
-            status.textContent = state.active ? "Saved profile active · 24 kHz" : "Profile saved; waiting for supported input/RGB output.";
+            status.textContent = describe(state);
         } catch (error) { status.textContent = error.message; }
-        finally { applying = false; button.disabled = false; select.disabled = false; }
+        finally { applying = false; enable(true); }
     });
     refresh();
     setInterval(() => { if (!applying) refresh(); }, 3000);

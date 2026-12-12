@@ -1,6 +1,6 @@
 # Firmware profile inputs
 
-These JSON files generate `profiles_24khz.h`; keep them with the firmware so
+Automatic selection uses these four calibrated geometries. These JSON files generate `profiles_24khz.h`; keep them with the firmware so
 normal and diagnostic builds are reproducible. See
 [profile IDs and behavior](../docs/24khz-app-profiles.md).
 

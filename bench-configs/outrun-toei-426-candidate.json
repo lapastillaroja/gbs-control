@@ -43,7 +43,9 @@
     "MADPT_VSCALE_RATE_SEG4": 97,
     "MADPT_VSCALE_RATE_SEG5": 97,
     "MADPT_VSCALE_RATE_SEG6": 97,
-    "MADPT_VSCALE_RATE_SEG7": 97
+    "MADPT_VSCALE_RATE_SEG7": 97,
+    "IF_VB_ST": 6,
+    "IF_VB_SP": 8
   },
   "actions": [
     "latch_pllad",

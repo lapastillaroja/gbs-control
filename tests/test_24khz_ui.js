@@ -7,11 +7,11 @@ const html = fs.readFileSync(path.join(__dirname, '../webui.html'), 'utf8');
 const code = html.slice(html.indexOf('const init24kProfiles ='), html.indexOf('const initUI ='));
 async function fixture(behavior = 'success') {
   const elements = {};
-  for (const id of ['profile24k','apply24kProfile','profile24kStatus'])
+  for (const id of ['display24k','aspect24k','apply24kProfile','profile24kStatus'])
     elements[id] = {value:'0', textContent:'', disabled:false, listeners:{},
       options:[{text:'standard'},{text:'MS9'},{text:'Toei'},{text:'4:3 Toei'}],
       addEventListener(event, fn) { this.listeners[event] = fn; }};
-  let state = {selected:2, active:true, pending:false, saved:true, component:false};
+  let state = {selected:5, applied:3, inputVT:524, active:true, pending:false, saved:true, component:false};
   const posts = [];
   const context = {document:{getElementById:id=>elements[id]}, URLSearchParams,
     setInterval:()=>0, setTimeout:fn=>{fn();return 0;},
@@ -30,16 +30,21 @@ async function fixture(behavior = 'success') {
   return {elements,posts};
 }
 (async()=>{
-  let f=await fixture(); const s=f.elements.profile24k,b=f.elements.apply24kProfile,t=f.elements.profile24kStatus;
-  assert.equal(s.value,'2');assert.match(t.textContent,/active/);
-  s.value='1';s.listeners.change();assert.equal(f.posts.length,0);assert.match(t.textContent,/Not applied/);
-  await b.listeners.click();assert.deepEqual(f.posts,['profile=1']);assert.match(t.textContent,/active/);assert.equal(b.disabled,false);
-  s.value='3';s.listeners.change();await b.listeners.click();
-  assert.deepEqual(f.posts,['profile=1','profile=3']);assert.match(t.textContent,/active/);
+  assert.ok(html.indexOf('id="display24k"') > html.indexOf('<section name="developer" hidden>'));
+  assert.ok(!html.includes('id="profile24k"'));
+  let f=await fixture();
+  const d=f.elements.display24k,s=f.elements.aspect24k,b=f.elements.apply24kProfile,t=f.elements.profile24kStatus;
+  assert.equal(d.value,'1');assert.equal(s.value,'0');assert.match(t.textContent,/4:3.*524/);
+  for (const [display,aspect,id] of [[0,0,4],[1,0,5],[0,1,0],[0,2,1],[1,1,3],[1,2,2]]) {
+    d.value=String(display);s.value=String(aspect);
+    const before=f.posts.length;
+    s.listeners.change();assert.equal(f.posts.length,before);assert.match(t.textContent,/Not applied/);
+    await b.listeners.click();assert.equal(f.posts.at(-1),'profile='+id);assert.equal(b.disabled,false);
+  }
   for(const [behavior,message] of [['reject',/request pending/],['timeout',/Could not confirm/],['savefail',/saving failed/]]) {
     f=await fixture(behavior);await f.elements.apply24kProfile.listeners.click();
     assert.match(f.elements.profile24kStatus.textContent,message);
-    assert.equal(f.elements.apply24kProfile.disabled,false);assert.equal(f.elements.profile24k.disabled,false);
+    assert.equal(f.elements.apply24kProfile.disabled,false);assert.equal(f.elements.aspect24k.disabled,false);
   }
   console.log('Profile UI: saved selection, explicit apply, rejected request, timeout and save failure passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

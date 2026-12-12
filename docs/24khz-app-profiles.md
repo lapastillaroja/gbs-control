@@ -1,8 +1,11 @@
-# Experimental24kHz display profiles
+# Automatic 24 kHz output
 
-Select a source/display in **24kHz profile**, then **Apply profile and select24kHz**.
-The selection is saved; the ordinary24kHz button recalls it. Dropdown changes
-alone do not apply. These are manual profiles, not automatic source/display detection.
+Select **24 kHz** on the resolution screen. The default display is the MS9.
+For the Toei, enable Developer Mode in Settings and open Developer → 24 kHz settings.
+Choose the display once, leave source geometry on Automatic and press **Save and apply 24 kHz**.
+Manual 4:3 and 16:9 capture overrides are available in the same panel.
+
+## Calibrated geometries
 
 | ID | Profile | Output | Status |
 |---|---|---|---|
@@ -16,29 +19,37 @@ geometry or signal compatibility. Full-screen4:3 Toei geometry at59.xxHz has
 not been demonstrated without substantial cropping or repetition. High-resolution
 RGBHV input is outside the tested480-line scaling path.
 
-## Implementation
+## Source detection
 
-Profile IDs0–3 are appended as byte20 of `/preferencesv2.txt`. Old19-byte files
-and invalid IDs default to0. Main-loop processing reapplies profiles after
-preset loading and sync-watcher adjustments. IDs1–3 require RGBHV mode14 and
-RGB output. ID0 applies its capture correction on that same path; other paths
-retain the base preset. Reloading the base preset clears previous overrides.
+The RGBHV scaler checks sync every 100 ms and requires four consistent readings.
+A vertical total of 498–501 with a sync pulse of 6–9% of the line matches the
+widescreen 800×480 timing. Standard VGA normally measures 522–526. Other valid
+480–535 totals use 4:3 as a fallback. VGA text at 447–450 lines uses standard
+geometry with an abbreviated window on the Toei to hide stale buffer lines.
+Automatic selection infers the intended presentation from measured timing.
+Different content sharing a signal can require a manual override.
 
-`profiles_24khz.h` is generated from `bench-configs/` by
-`python3 tools/generate_24khz_profiles.py`. After UI edits, run
-`python3 tools/generate_webui.py`. Tests cover generation, register packing,
-capture geometry, full-frame scaling and proportional width, and UI request handling.
+The lookup uses the ratio of horizontal sync width to line length because PLL
+sampling changes during lock. Source changes never write flash. Each geometry
+explicitly restores its capture window and memory stride, including transitions
+within RGBHV mode. The 24 kHz bypass guard remains enabled.
 
-## API
+## Settings and API
 
-- GET `/profiles/24k`: selected, active, pending, saved, mode, component.
-- POST `/profiles/24k`, form `profile=0`, `1`, `2`, or `3`:202 queues application.
-- Poll GET to confirm application and persistence. Invalid IDs return400; an
-  already queued selection returns409.
+Preference byte 20 stores the choice. Byte 21 marks the new format with ASCII
+A. Legacy profiles 0/1 migrate to MS9 Auto and 2/3 to Toei Auto. Missing or
+invalid settings default to MS9 Auto. Manual overrides saved by this firmware
+survive restarts.
 
-`active` records successful software application, not continuous waveform
-verification. Raw bench writes can override registers without changing the
-selected ID; reload the profile to restore it.
+- GET `/profiles/24k` reports `selected` (preference), `applied` (geometry 0–3
+  or −1), `active`, `pending`, `saved`, `mode`, `component`, `source`,
+  `inputVT`, `inputHT` and `pulse`. The sync counters are not active pixel dimensions.
+- POST `/profiles/24k` with form field `profile` selects 4 for automatic MS9,
+  5 for automatic Toei, or 0–3 for fixed geometry. HTTP 202 means queued.
+  Poll GET for completion. Invalid selections return 400 and a busy queue returns 409.
+- The ordinary button still issues `/uc?J`. It recalls the display and override.
+  Reload the page after an upgrade to replace cached controls.
 
-Detailed findings, captures and notebook workflows belong to the private
-[gbs-bench repository](https://github.com/lapastillaroja/gbs-bench).
+Generate `profiles_24khz.h` with `python3 tools/generate_24khz_profiles.py` and
+the embedded UI with `python3 tools/generate_webui.py`. See the
+[build and test instructions](384p-experiment.md).

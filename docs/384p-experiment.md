@@ -34,11 +34,11 @@ python3 -m unittest discover -s tests -v
 node tests/test_24khz_ui.js
 ```
 
-The geometry compile check requires a C++ compiler (`CXX` may select one).
+The geometry compile check requires a C++17 compiler (`CXX` may select one).
 The owner reports successful 4:3 gameplay with several NAOMI games on an MS9-29. Nominal/internal frequency readbacks
 are not connector-level measurements. The Toei's short-raster repetition is
 unresolved at the standard near60Hz timing; its separate profile uses a lower
-refresh rate and deliberate cropping.
+refresh rate and fits the complete picture.
 
 Private findings, successful/failed trials, camera tooling, recovery notes and
 notebook setup are maintained in

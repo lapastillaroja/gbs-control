@@ -112,6 +112,7 @@ Pinger pinger; // pinger global object to aid debugging WiFi issues
 #endif
 
 typedef TV5725<GBS_ADDR> GBS;
+#include "auto_24khz.h"
 #include "profiles_24khz.h"
 
 static unsigned long lastVsyncLock = millis();
@@ -221,6 +222,7 @@ String slotIndexMap = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01234
 
 char serialCommand;               // Serial / Web Server commands
 volatile uint8_t requested24kProfile = 255;
+Auto24k::Detector detector24k;
 bool profile24kDirty = false;
 uint8_t applied24kProfile = 255;
 bool profile24kSaved = true;
@@ -3918,6 +3920,7 @@ void doPostPresetLoadSteps()
     GBS::SP_CS_CLP_ST::write(32);
     GBS::SP_CS_CLP_SP::write(48); // same as reset parameters
     if (rto->presetID == 0x07) {
+        detector24k.reset();
         profile24kDirty = true;
         applied24kProfile = 255;
         rto->autoBestHtotalEnabled = false;
@@ -7179,7 +7182,7 @@ void calibrateAdcOffset()
 
 void loadDefaultUserOptions()
 {
-    uopt->profile24k = 0;
+    uopt->profile24k = Auto24k::AutoMS9;
     uopt->presetPreference = Output960P;    // #1
     uopt->enableFrameTimeLock = 0; // permanently adjust frame timing to avoid glitch vertical bar. does not work on all displays!
     uopt->presetSlot = 'A';          //
@@ -7512,9 +7515,8 @@ void setup()
             if (uopt->disableExternalClockGenerator > 1)
                 uopt->disableExternalClockGenerator = 0;
 
-            // Appended byte: existing 19-byte preferences default to standard 4:3.
             int profile = f.read();
-            uopt->profile24k = profile >= '0' && profile <= '3' ? profile - '0' : 0;
+            uopt->profile24k = Auto24k::loadPreference(profile, f.read());
             f.close();
         }
     }
@@ -7877,29 +7879,56 @@ void myLog(char const* type, char command) {
 
 void process24kProfile()
 {
-    if (uopt->presetPreference != Output384P || rto->sourceDisconnected ||
+    static uint32_t lastSample = 0;
+    static bool bootWindow = false;
+    if (uopt->presetPreference != Output384P || rto->presetID != 7 || rto->sourceDisconnected ||
         (rto->videoStandardInput != 3 && rto->videoStandardInput != 14)) {
-        applied24kProfile = 255;
+        if (applied24kProfile != Auto24k::None) profile24kDirty = true;
+        applied24kProfile = Auto24k::None;
+        detector24k.reset();
         return;
     }
-    if (!profile24kDirty || rto->presetID != 7 || rto->continousStableCounter < 2) return;
-    // Display-specific capture settings have only been exercised on RGBHV.
-    if (uopt->profile24k != 0 &&
-        (rto->videoStandardInput != 14 || uopt->wantOutputComponent)) return;
-    if (uopt->profile24k != 0 || (rto->videoStandardInput == 14 && !uopt->wantOutputComponent)) {
+    if (rto->continousStableCounter < 2) {
+        detector24k.reset();
+        return;
+    }
+    uint8_t profile = uopt->profile24k;
+    if (rto->videoStandardInput == 14 && !uopt->wantOutputComponent) {
+        const uint32_t now = millis();
+        if (uint32_t(now - lastSample) < 100) return;
+        lastSample = now;
+        Auto24k::Timing t = {};
+        GBS::Tie<GBS::STATUS_SYNC_PROC_HTOTAL, GBS::STATUS_SYNC_PROC_HLOW_LEN,
+                 GBS::STATUS_SYNC_PROC_VTOTAL>::read(t.horizontal, t.pulse, t.total);
+        const bool stable = detector24k.observe(t);
+        if (profile >= Auto24k::AutoMS9 && !stable) return;
+        profile = Auto24k::resolve(profile, t.classify());
+        if (profile == Auto24k::None) return;
+        const bool boot = uopt->profile24k == Auto24k::AutoToei && t.classify() == Auto24k::Boot;
+        if (!profile24kDirty && profile == applied24kProfile && boot == bootWindow) return;
+        // A change within RGBHV mode need not cause a new preset load.
         GBS::DAC_RGBS_PWDNZ::write(0);
-        if (uopt->profile24k == 0) writeStandardRgbhv24kProfile();
-        else if (uopt->profile24k == 3) writeToei43Profile();
-        else writeOutrun24kProfile(uopt->profile24k == 2);
+        write24kGeometry(profile);
+        if (boot) {
+            // The VGA text raster has 400 active lines. Hide the stale buffer
+            // below its scaled image, then restore both windows on game entry.
+            GBS::VDS_DIS_VB_ST::write(396);
+            GBS::VDS_EXT_VB_ST::write(396);
+        }
+        bootWindow = boot;
         GBS::MADPT_SEL_PHASE_INI::write(1);
         GBS::MADPT_SEL_PHASE_INI::write(0);
         latchPLLAD();
         ResetSDRAM();
         GBS::DAC_RGBS_PWDNZ::write(1);
+    } else {
+        // Preserve the existing base 384p path outside RGBHV.
+        if (!profile24kDirty || (profile != Auto24k::StandardMS9 && profile != Auto24k::AutoMS9)) return;
+        profile = Auto24k::StandardMS9;
     }
-    applied24kProfile = uopt->profile24k;
+    applied24kProfile = profile;
     profile24kDirty = false;
-    SerialM.printf("24k profile %u applied\n", applied24kProfile);
+    SerialM.printf("24k preference %u applied geometry %u\n", uopt->profile24k, profile);
 }
 
 void loop()
@@ -8307,7 +8336,7 @@ void loop()
                 float outputHz = vdsTiming ? getOutputFrameRate() : -1.0f;
                 char report[1280];
                 snprintf(report, sizeof(report),
-                    "BENCH P pref=%u preset=%u mode=%u sync=%u scaling=%u component=%u "
+                    "BENCH S pref=%u preset=%u mode=%u sync=%u scaling=%u component=%u "
                     "clock=0x%02x ht=%u vt=%u hs=%u/%u vs=%u/%u "
                     "hblank=%u/%u vblank=%u/%u hscale=%u vscale=%u vbypass=%u "
                     "dec=%u half=%u fetch=%u offset=%u inputVT=%u inHz=%.4f outHz=%.4f heap=%u route=%u outen=%u ifvs=%u/%u mad=%u/%u rate=%u timingflags=%u/%u/%u/%u pblank=%u/%u,%u/%u dram=%u ib=%u/%u,%u/%u,%u/%u dac=%u syncen=%u adc2dac=%u hdbypass=%u rgbhvflag=%u adcphase=%u spphase=%u adcfilter=%u pllmd=%u pllks=%u pllicp=%u pllfs=%u pllckos=%u osr=%u hpll=%u syncloop=%u ifhrst=%u ifline=%u/%u ifhbin=%u/%u ifdec=%u ifld=%u/%u/%u exthb=%u/%u frozen=%u\n",
@@ -8905,7 +8934,7 @@ void loop()
         handleType2Command('J'); // selects 24k and persists all preferences
 #if ENABLE_WIFI
         File saved = SPIFFS.open("/preferencesv2.txt", "r");
-        profile24kSaved = saved && saved.seek(19, SeekSet) && saved.read() == uopt->profile24k + '0';
+        profile24kSaved = saved && saved.seek(19, SeekSet) && saved.read() == uopt->profile24k + '0' && saved.read() == 'A';
         if (saved) saved.close();
 #endif
     }
@@ -9825,14 +9854,23 @@ void startWebserver()
 #endif
 
     server.on("/profiles/24k", HTTP_GET, [](AsyncWebServerRequest *request) {
-        char json[220];
-        bool active = uopt->presetPreference == Output384P && rto->presetID == 7 &&
-                      !rto->sourceDisconnected && applied24kProfile == uopt->profile24k;
+        char json[300];
+        const bool active = uopt->presetPreference == Output384P && rto->presetID == 7 &&
+                            !rto->sourceDisconnected && applied24kProfile != Auto24k::None && !profile24kDirty &&
+                            (rto->videoStandardInput != 14 || uopt->wantOutputComponent ||
+                             uopt->profile24k < Auto24k::AutoMS9 || detector24k.stable.total != 0);
+        const auto t = detector24k.stable;
+        const char *source = t.classify() == Auto24k::Wide ? "wide" :
+                             t.classify() == Auto24k::Standard ? "standard" :
+                             t.classify() == Auto24k::Boot ? "boot" :
+                             t.classify() == Auto24k::Fallback ? "fallback" : "waiting";
         snprintf(json, sizeof(json),
-            "{\"selected\":%u,\"active\":%s,\"pending\":%s,\"saved\":%s,\"mode\":%u,\"component\":%s}",
+            "{\"selected\":%u,\"active\":%s,\"pending\":%s,\"saved\":%s,\"mode\":%u,\"component\":%s,"
+            "\"applied\":%d,\"source\":\"%s\",\"inputVT\":%u,\"inputHT\":%u,\"pulse\":%u}",
             uopt->profile24k, active ? "true" : "false",
             requested24kProfile != 255 ? "true" : "false", profile24kSaved ? "true" : "false",
-            rto->videoStandardInput, uopt->wantOutputComponent ? "true" : "false");
+            rto->videoStandardInput, uopt->wantOutputComponent ? "true" : "false",
+            active ? int(applied24kProfile) : -1, source, t.total, t.horizontal, t.pulse);
         AsyncWebServerResponse *response = request->beginResponse(200, "application/json", json);
         response->addHeader("Cache-Control", "no-store");
         request->send(response);
@@ -9840,8 +9878,8 @@ void startWebserver()
     server.on("/profiles/24k", HTTP_POST, [](AsyncWebServerRequest *request) {
         if (!request->hasParam("profile", true)) { request->send(400, "text/plain", "profile required"); return; }
         String value = request->getParam("profile", true)->value();
-        if (value.length() != 1 || value[0] < '0' || value[0] > '3') {
-            request->send(400, "text/plain", "profile must be 0, 1, 2 or 3"); return;
+        if (value.length() != 1 || value[0] < '0' || value[0] > '5') {
+            request->send(400, "text/plain", "profile must be 0 through 5"); return;
         }
         if (requested24kProfile != 255) { request->send(409, "text/plain", "profile request pending"); return; }
         requested24kProfile = value[0] - '0';
@@ -10504,7 +10542,8 @@ void saveUserPrefs()
     f.write(uopt->enableCalibrationADC + '0');          // #17
     f.write(uopt->scanlineStrength + '0');              // #18
     f.write(uopt->disableExternalClockGenerator + '0'); // #19
-    f.write(uopt->profile24k + '0'); // #20; backward-compatible appended preference
+    f.write(uopt->profile24k + '0'); // #20
+    f.write('A'); // #21 distinguishes explicit overrides from legacy profiles
 
 
     f.close();
