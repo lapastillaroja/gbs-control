@@ -7947,7 +7947,7 @@ void process24kProfile()
             GBS::VDS_EXT_VB_ST::write(396);
         }
         if (hd) {
-            const auto scale = Auto24k::scale768(profile);
+            const auto scale = Auto24k::scale768(profile, source);
             GBS::PLLAD_KS::write(0);
             GBS::PLLAD_CKOS::write(0);
             GBS::ADC_FLTR::write(2);
@@ -7958,7 +7958,14 @@ void process24kProfile()
             GBS::IF_HB_SP2::write(window.stop);
             GBS::PB_FETCH_NUM::write(window.fetch);
             GBS::PB_CAP_OFFSET::write(window.fetch + 4);
-            if (profile == Auto24k::StandardMS9 || profile == Auto24k::StandardToei) {
+            if (Auto24k::useToeiWide768(profile, source)) {
+                // 356 content lines in a 359-line window leave room for the coin prompt.
+                // write24kGeometry restores the 348-line window on return to wide 480p.
+                GBS::VDS_DIS_VB_SP::write(63);
+                GBS::VDS_EXT_VB_SP::write(63);
+                GBS::VDS_VB_ST::write(57);
+                GBS::VDS_VB_SP::write(59);
+            } else if (profile == Auto24k::StandardMS9 || profile == Auto24k::StandardToei) {
                 // XGA monitor pattern. Trim playback before the stale right edge.
                 // Leave the original output clock, sync pulses and totals intact.
                 const bool lcd = profile == Auto24k::StandardToei;
@@ -8404,7 +8411,7 @@ void loop()
                 float outputHz = vdsTiming ? getOutputFrameRate() : -1.0f;
                 char report[1280];
                 snprintf(report, sizeof(report),
-                    "BENCH Y pref=%u preset=%u mode=%u sync=%u scaling=%u component=%u "
+                    "BENCH Z pref=%u preset=%u mode=%u sync=%u scaling=%u component=%u "
                     "clock=0x%02x ht=%u vt=%u hs=%u/%u vs=%u/%u "
                     "hblank=%u/%u vblank=%u/%u hscale=%u vscale=%u vbypass=%u "
                     "dec=%u half=%u fetch=%u offset=%u inputVT=%u inHz=%.4f outHz=%.4f heap=%u route=%u outen=%u ifvs=%u/%u mad=%u/%u rate=%u timingflags=%u/%u/%u/%u pblank=%u/%u,%u/%u dram=%u ib=%u/%u,%u/%u,%u/%u dac=%u syncen=%u adc2dac=%u hdbypass=%u rgbhvflag=%u adcphase=%u spphase=%u adcfilter=%u pllmd=%u pllks=%u pllicp=%u pllfs=%u pllckos=%u osr=%u hpll=%u syncloop=%u ifhrst=%u ifline=%u/%u ifhbin=%u/%u ifdec=%u ifld=%u/%u/%u exthb=%u/%u frozen=%u\n",

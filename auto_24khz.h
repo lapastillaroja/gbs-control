@@ -59,12 +59,18 @@ constexpr Scale scaleTo(uint16_t input, uint16_t lines)
     const uint16_t base = halve ? input / 2 : input;
     return {halve, uint16_t((4096UL * (base - lines) + lines / 2) / lines)};
 }
-constexpr Scale scale768(uint8_t profile)
+constexpr bool useToeiWide768(uint8_t profile, Source source)
+{
+    return profile == WideToei && source == Wide768;
+}
+
+constexpr Scale scale768(uint8_t profile, Source source)
 {
     // The XGA border test needs a fractional phase advance to retain
     // both single-line borders. These trims cost less than 3 lines.
     if (profile == StandardMS9) return {true, 26};
     if (profile == StandardToei) return {true, 5};
+    if (useToeiWide768(profile, source)) return scaleTo(768, 356);
     return scaleTo(768, profile == WideMS9 ? 288 : 348);
 }
 

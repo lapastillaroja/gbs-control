@@ -34,10 +34,18 @@ static_assert(Timing{749,1650,40}.classify() == Waiting);
 static_assert(resolve(AutoMS9, Standard768) == StandardMS9);
 static_assert(resolve(AutoMS9, Wide768) == WideMS9);
 static_assert(resolve(AutoToei, Wide768) == WideToei);
-static_assert(scale768(WideToei).halve && scale768(WideToei).rate == 424);
-static_assert(scale768(WideMS9).halve && scale768(WideMS9).rate == 1365);
-static_assert(scale768(StandardMS9).halve && scale768(StandardMS9).rate == 26);
-static_assert(scale768(StandardToei).halve && scale768(StandardToei).rate == 5);
+constexpr bool toeiCorrection(Source source, uint8_t preference) {
+    return useToeiWide768(resolve(preference, source), source);
+}
+static_assert(toeiCorrection(Wide768, AutoToei) && toeiCorrection(Wide768, WideToei));
+static_assert(!toeiCorrection(Wide, AutoToei) && !toeiCorrection(Wide768, AutoMS9));
+static_assert(!toeiCorrection(Standard768, WideToei) && !toeiCorrection(Wide768, StandardToei));
+constexpr auto wideLCD = scale768(WideToei, Wide768);
+static_assert(wideLCD.halve && wideLCD.rate == 322);
+static_assert(scale768(WideToei, Standard768).rate == 424);
+static_assert(scale768(WideMS9, Wide768).halve && scale768(WideMS9, Wide768).rate == 1365);
+static_assert(scale768(StandardMS9, Standard768).halve && scale768(StandardMS9, Standard768).rate == 26);
+static_assert(scale768(StandardToei, Standard768).halve && scale768(StandardToei, Standard768).rate == 5);
 static_assert(Timing{524,0,0}.classify() == Waiting);
 static_assert(resolve(AutoToei, menu.classify()) == StandardToei);
 static_assert(resolve(AutoToei, Wide) == WideToei);
